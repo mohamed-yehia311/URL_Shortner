@@ -1,8 +1,11 @@
-import { Request, Response, NextFunction } from 'express'
-import jwt from 'jsonwebtoken'
+import { Request, Response, NextFunction, RequestHandler } from 'express'
+import { AppError } from '../../../../lib/errors'
+import { verifyAccessToken } from '../../domain/tokens'
+import type { Role } from '../../data-access/auth.repository'
 
 export interface AuthenticatedUser {
-  id: string
+  id: number
+  role: Role
 }
 
 declare global {
@@ -13,31 +16,35 @@ declare global {
   }
 }
 
-export default function authenticate(req: Request, res: Response, next: NextFunction): void | Response {
-  const authorization = req.get('authorization') || ''
-  const [scheme, token] = authorization.split(' ')
+function unauthorized(): AppError {
+  return new AppError(401, 'UNAUTHORIZED', 'A valid Bearer access token is required.')
+}
 
-  if (scheme !== 'Bearer' || !token) {
-    return res.status(401).json({ error: 'A Bearer access token is required.' })
+export default function authenticate(req: Request, _res: Response, next: NextFunction): void {
+  const match = /^Bearer +(\S+)$/i.exec(req.get('authorization') ?? '')
+  if (!match) {
+    next(unauthorized())
+    return
   }
-
   try {
-    const secret = process.env.ACCESS_TOKEN_SECRET || process.env.ACCESS_TOEK_SECRET
-    if (!secret) {
-      return res.status(500).json({ error: 'Authentication is not configured.' })
-    }
-    const payload = jwt.verify(token, secret, {
-      algorithms: ['HS256'],
-      issuer: 'url-shortener-api',
-      audience: 'url-shortener-client',
-    }) as { sub?: string }
+    const claims = verifyAccessToken(match[1])
+    req.user = { id: claims.userId, role: claims.role }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
 
-    if (typeof payload.sub !== 'string' || !/^\d+$/.test(payload.sub)) {
-      return res.status(401).json({ error: 'Invalid access token.' })
+export function requireRole(...roles: Role[]): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      next(unauthorized())
+      return
     }
-    req.user = { id: payload.sub }
-    return next()
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired access token.' })
+    if (!roles.includes(req.user.role)) {
+      next(new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.'))
+      return
+    }
+    next()
   }
 }
