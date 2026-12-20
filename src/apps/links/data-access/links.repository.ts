@@ -16,7 +16,6 @@ export interface NewLink {
   userId: number
   originalUrl: string
   expiresAt: Date | null
-  /** null for generated keys: set to Base62(id) right after the insert, in the same transaction (LINK-01). */
   shortKey: string | null
 }
 
@@ -46,19 +45,16 @@ export async function setShortKey(id: number, shortKey: string, db: Queryable): 
   return result.rows[0]
 }
 
-/** Returns the link even when soft-deleted; the service decides what that means. */
 export async function findLinkById(id: number): Promise<LinkRecord | undefined> {
   const result = await pool.query<LinkRecord>(`SELECT ${LINK_COLUMNS} FROM urls WHERE id = $1`, [id])
   return result.rows[0]
 }
 
-/** Redirect lookup by the unique short_key index (RED-01). Includes soft-deleted rows. */
 export async function findLinkByShortKey(shortKey: string): Promise<LinkRecord | undefined> {
   const result = await pool.query<LinkRecord>(`SELECT ${LINK_COLUMNS} FROM urls WHERE short_key = $1`, [shortKey])
   return result.rows[0]
 }
 
-/** A user's links that are not deleted, newest first (index urls(user_id, created_at DESC)). */
 export async function listLinksByUser(
   userId: number,
   limit: number,
@@ -80,10 +76,6 @@ export async function listLinksByUser(
   return { links: page.rows, total: count.rows[0].total }
 }
 
-/**
- * Updates only the provided columns (fixed whitelist, values parameterised) and bumps updated_at.
- * Returns undefined if the link does not exist or was deleted meanwhile.
- */
 export async function updateLink(id: number, changes: LinkChanges): Promise<LinkRecord | undefined> {
   const assignments: string[] = []
   const values: unknown[] = []
@@ -106,7 +98,6 @@ export async function updateLink(id: number, changes: LinkChanges): Promise<Link
   return result.rows[0]
 }
 
-/** Soft delete: the row (and so its short_key) stays, so the key is never reused (LINK-04). */
 export async function softDeleteLink(id: number): Promise<void> {
   await pool.query(`UPDATE urls SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, [id])
 }
