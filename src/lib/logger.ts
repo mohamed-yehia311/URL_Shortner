@@ -1,8 +1,6 @@
 import pino from 'pino'
 import config from '../config'
 
-// Structured JSON logs to stdout; the runtime (Docker, systemd, ...) decides where they go.
-// Redaction is a safety net: code should never pass secrets to the logger in the first place.
 const logger = pino({
   level: config.LOG_LEVEL,
   timestamp: pino.stdTimeFunctions.isoTime,
